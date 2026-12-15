@@ -364,3 +364,50 @@ let test_cli_json_contract () =
   | _ -> ()
 
 let () = test_cli_json_contract ()
+
+let write_temp_file prefix content =
+  let path = Filename.temp_file prefix ".csv" in
+  let oc = open_out path in
+  output_string oc content;
+  close_out oc;
+  path
+
+let test_cli_csv_contract () =
+  let exe = find_cli_exe () in
+  let buf = Buffer.create 2048 in
+  Buffer.add_string buf "a1,a2,a3\n";
+  for t = 0 to 39 do
+    let r1 = 0.0005 +. (0.008 *. cos (float_of_int t *. 0.7)) in
+    let r2 = 0.0004 +. (0.009 *. sin (float_of_int t *. 0.5)) in
+    let r3 = 0.0006 +. (0.007 *. cos ((float_of_int t *. 0.3) +. 1.1)) in
+    Buffer.add_string buf (Printf.sprintf "%.6f,%.6f,%.6f\n" r1 r2 r3)
+  done;
+  let good_path = write_temp_file "quant_risk_valid_" (Buffer.contents buf) in
+  let cmd =
+    Printf.sprintf
+      "%s --csv %s --format json --scheme rolling --window 10 --rebalance-every 2 2>/dev/null"
+      (Filename.quote exe) (Filename.quote good_path)
+  in
+  let status, out = run_cmd_capture cmd in
+  (try Sys.remove good_path with Sys_error _ -> ());
+  (match status with
+  | Unix.WEXITED 0 -> ()
+  | _ -> failwith "expected CLI --csv --format json to exit with status 0");
+  let trimmed = String.trim out in
+  if String.length trimmed = 0 || trimmed.[0] <> '{' then
+    failwith "expected CLI --csv JSON output to start with '{'";
+  if contains_substring trimmed "NaN" || contains_substring trimmed "Infinity" then
+    failwith "unexpected non-finite float in CLI --csv JSON output";
+  let bad_csv = "a1,a2\n0.01,not_a_number\n" in
+  let bad_path = write_temp_file "quant_risk_invalid_" bad_csv in
+  let bad_cmd =
+    Printf.sprintf "%s --csv %s --format json >/dev/null 2>&1"
+      (Filename.quote exe) (Filename.quote bad_path)
+  in
+  let bad_status, _ = run_cmd_capture bad_cmd in
+  (try Sys.remove bad_path with Sys_error _ -> ());
+  match bad_status with
+  | Unix.WEXITED 0 -> failwith "expected non-zero exit code for malformed CSV"
+  | _ -> ()
+
+let () = test_cli_csv_contract ()

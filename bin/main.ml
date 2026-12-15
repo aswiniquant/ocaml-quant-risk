@@ -39,6 +39,92 @@ let synthetic_returns ~seed ~n_assets ~n_obs =
           state := next_s;
           0.0004 +. (beta *. factor.(t)) +. (idio_scale *. z_e)))
 
+let load_returns_csv (path : string) : (float array array, Types.error) result =
+  if not (Sys.file_exists path) then
+    Error (Types.Invalid_argument ("CSV file not found: " ^ path))
+  else
+    let ic = open_in path in
+    let parse_row line_no line =
+      let cells =
+        line |> String.split_on_char ',' |> List.map String.trim
+      in
+      let parse_cell cell =
+        try
+          let v = float_of_string cell in
+          if Float.is_finite v then `Ok v
+          else `Bad ("CSV line " ^ string_of_int line_no ^ " has non-finite value: " ^ cell)
+        with Failure _ -> `Non_float
+      in
+      let parsed = List.map parse_cell cells in
+      let has_bad =
+        List.exists (function `Bad _ -> true | _ -> false) parsed
+      in
+      match
+        List.find_opt (function `Bad _ -> true | _ -> false) parsed
+      with
+      | Some (`Bad msg) -> `Err msg
+      | _ when not has_bad && List.for_all (function `Ok _ -> true | _ -> false) parsed ->
+          let vals =
+            Array.of_list
+              (List.map (function `Ok v -> v | _ -> assert false) parsed)
+          in
+          `Data vals
+      | _ when line_no = 1 -> `Header
+      | _ ->
+          `Err
+            ("CSV line " ^ string_of_int line_no ^ " has non-numeric return entry: " ^ line)
+    in
+    let rec read_lines line_no acc_rows expected_cols =
+      match input_line ic with
+      | line ->
+          let trimmed = String.trim line in
+          if trimmed = "" || trimmed.[0] = '#' then
+            read_lines (line_no + 1) acc_rows expected_cols
+          else (
+            match parse_row line_no trimmed with
+            | `Err msg ->
+                close_in ic;
+                Error (Types.Invalid_argument msg)
+            | `Header ->
+                read_lines (line_no + 1) acc_rows expected_cols
+            | `Data row ->
+                let n_cols = Array.length row in
+                if n_cols = 0 then (
+                  close_in ic;
+                  Error
+                    (Types.Invalid_argument
+                       ("CSV line " ^ string_of_int line_no ^ " is empty")))
+                else (
+                  match expected_cols with
+                  | Some exp when exp <> n_cols ->
+                      close_in ic;
+                      Error
+                        (Types.Invalid_argument
+                           (Printf.sprintf
+                              "CSV line %d has %d columns, expected %d"
+                              line_no n_cols exp))
+                  | _ ->
+                      read_lines (line_no + 1) (row :: acc_rows)
+                        (Some n_cols)))
+      | exception End_of_file ->
+          close_in ic;
+          let rows = Array.of_list (List.rev acc_rows) in
+          if Array.length rows = 0 then
+            Error
+              (Types.Invalid_argument
+                 ("CSV file has no return observations: " ^ path))
+          else
+            (* Transpose observation rows (time x asset) into asset x time *)
+            let n_obs_csv = Array.length rows in
+            let n_assets_csv = Array.length rows.(0) in
+            let by_asset =
+              Array.init n_assets_csv (fun a ->
+                  Array.init n_obs_csv (fun t -> rows.(t).(a)))
+            in
+            Ok by_asset
+    in
+    read_lines 1 [] None
+
 let format_strategy_json (m : Backtest.strategy_metrics) =
   Printf.sprintf
     "{\n      \"breach_count\": %d,\n      \"breach_rate\": %.6f,\n      \"mean_gross_return\": %.6f,\n      \"mean_net_return\": %.6f,\n      \"realized_vol\": %.6f,\n      \"max_drawdown\": %.6f,\n      \"avg_one_way_turnover\": %.6f,\n      \"total_transaction_cost\": %.6f,\n      \"cumulative_gross_return\": %.6f,\n      \"cumulative_net_return\": %.6f,\n      \"kupiec_lr_pof\": %.6f,\n      \"christoffersen_lr_ind\": %.6f,\n      \"christoffersen_lr_cc\": %.6f\n    }"
@@ -101,8 +187,9 @@ let () =
   let seed = ref 20261215 in
   let n_assets = ref 4 in
   let n_obs = ref 120 in
+  let csv_path = ref "" in
   let usage =
-    "ocaml-quant-risk [--format text|json] [--scheme rolling|expanding] [--confidence FLOAT] [--window INT] [--rebalance-every INT] [--cost-bps FLOAT] [--seed INT]"
+    "ocaml-quant-risk [--format text|json] [--scheme rolling|expanding] [--confidence FLOAT] [--window INT] [--rebalance-every INT] [--cost-bps FLOAT] [--seed INT] [--csv PATH]"
   in
   let specs =
     [
@@ -115,6 +202,7 @@ let () =
       ("--seed", Arg.Set_int seed, "Deterministic seed for synthetic return series");
       ("--assets", Arg.Set_int n_assets, "Number of synthetic assets");
       ("--obs", Arg.Set_int n_obs, "Number of return observations");
+      ("--csv", Arg.Set_string csv_path, "Path to CSV matrix of asset returns (rows=obs, cols=assets)");
     ]
   in
   Arg.parse specs (fun _ -> raise (Arg.Bad "unexpected positional argument")) usage;
@@ -135,8 +223,9 @@ let () =
           (Types.Invalid_argument
              ("unsupported scheme '" ^ other ^ "', expected rolling or expanding"))
   in
-  let returns_by_asset =
-    synthetic_returns ~seed:!seed ~n_assets:!n_assets ~n_obs:!n_obs
+  let returns_res =
+    if String.trim !csv_path <> "" then load_returns_csv (String.trim !csv_path)
+    else Ok (synthetic_returns ~seed:!seed ~n_assets:!n_assets ~n_obs:!n_obs)
   in
   let cov_method = Covariance.Ledoit_wolf { ddof = 1 } in
   let erc_config = Allocation.default_erc_config in
@@ -144,9 +233,9 @@ let () =
     { Backtest.rebalance_every = !rebalance_every; cost_bps = !cost_bps }
   in
   let res =
-    match (fmt_res, scheme_res) with
-    | Error e, _ | _, Error e -> Error e
-    | Ok f, Ok scheme -> (
+    match (fmt_res, scheme_res, returns_res) with
+    | Error e, _, _ | _, Error e, _ | _, _, Error e -> Error e
+    | Ok f, Ok scheme, returns_res -> (match returns_res with Error e -> Error e | Ok returns_by_asset -> 
         match
           Backtest.run_erc_backtest_with_config ~scheme ~confidence:!confidence
             ~cov_method ~erc_config ~budgets:None ~backtest_config ~returns_by_asset
