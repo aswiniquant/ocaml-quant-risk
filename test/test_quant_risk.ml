@@ -281,3 +281,63 @@ let () =
   test_allocation_budgets_and_permutation_equivariance ();
   test_backtest_lookahead_costs_and_stress ();
   print_endline "test_quant_risk: ok"
+
+let run_cmd_capture cmd =
+  let ic = Unix.open_process_in cmd in
+  let buf = Buffer.create 4096 in
+  (try
+     while true do
+       Buffer.add_channel buf ic 1024
+     done
+   with End_of_file -> ());
+  let status = Unix.close_process_in ic in
+  (status, Buffer.contents buf)
+
+let contains_substring haystack needle =
+  let len_h = String.length haystack in
+  let len_n = String.length needle in
+  if len_n = 0 then true
+  else if len_n > len_h then false
+  else
+    let rec loop i =
+      if i > len_h - len_n then false
+      else if String.sub haystack i len_n = needle then true
+      else loop (i + 1)
+    in
+    loop 0
+
+let test_cli_json_contract () =
+  let exe =
+    if Sys.file_exists "../../bin/main.exe" then "../../bin/main.exe"
+    else "_build/default/bin/main.exe"
+  in
+  let cmd =
+    Printf.sprintf
+      "%s --format json --scheme rolling --confidence 0.95 --window 30 \
+       --rebalance-every 5 --seed 42 2>/dev/null"
+      (Filename.quote exe)
+  in
+  let status, out = run_cmd_capture cmd in
+  (match status with
+   | Unix.WEXITED 0 -> ()
+   | _ -> failwith "expected CLI --format json to exit with status 0");
+  let trimmed = String.trim out in
+  if String.length trimmed = 0 || trimmed.[0] <> '{' then
+    failwith "expected CLI JSON output to start with '{'";
+  List.iter
+    (fun key ->
+      if not (contains_substring trimmed key) then
+        failwith (Printf.sprintf "missing expected JSON key: %s" key))
+    [ "\"baselines\""; "\"equal_weight\""; "\"inverse_vol\""; "\"erc\"" ];
+  if contains_substring trimmed "NaN" || contains_substring trimmed "Infinity" then
+    failwith "unexpected non-finite float in CLI JSON output";
+
+  let bad_cmd =
+    Printf.sprintf "%s --confidence 1.5 >/dev/null 2>&1" (Filename.quote exe)
+  in
+  let bad_status, _ = run_cmd_capture bad_cmd in
+  match bad_status with
+  | Unix.WEXITED 0 -> failwith "expected non-zero exit code for invalid confidence"
+  | _ -> ()
+
+let () = test_cli_json_contract ()
