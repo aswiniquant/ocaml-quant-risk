@@ -306,11 +306,34 @@ let contains_substring haystack needle =
     in
     loop 0
 
-let test_cli_json_contract () =
-  let exe =
-    if Sys.file_exists "../../bin/main.exe" then "../../bin/main.exe"
-    else "_build/default/bin/main.exe"
+let find_cli_exe () =
+  let candidates =
+    [
+      "_build/default/bin/main.exe";
+      "../bin/main.exe";
+      "../../bin/main.exe";
+      "../../../bin/main.exe";
+      "../../../../bin/main.exe";
+      "../../../../../bin/main.exe";
+    ]
   in
+  let rec find_up dir levels_left =
+    let candidate = Filename.concat dir "_build/default/bin/main.exe" in
+    if Sys.file_exists candidate then Some candidate
+    else if levels_left <= 0 then None
+    else
+      let parent = Filename.dirname dir in
+      if parent = dir then None else find_up parent (levels_left - 1)
+  in
+  match List.find_opt Sys.file_exists candidates with
+  | Some exe -> exe
+  | None -> (
+      match find_up (Sys.getcwd ()) 8 with
+      | Some exe -> exe
+      | None -> failwith "could not locate built bin/main.exe")
+
+let test_cli_json_contract () =
+  let exe = find_cli_exe () in
   let cmd =
     Printf.sprintf
       "%s --format json --scheme rolling --confidence 0.95 --window 30 \
