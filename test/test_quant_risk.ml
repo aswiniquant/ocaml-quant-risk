@@ -374,18 +374,36 @@ let write_temp_file prefix content =
 
 let test_cli_csv_contract () =
   let exe = find_cli_exe () in
+  let state = ref 123456789L in
+  let next_u01 () =
+    let open Int64 in
+    let z = add !state 0x9e3779b97f4a7c15L in
+    let z = logxor z (shift_right_logical z 30) in
+    let z = mul z 0xbf58476d1ce4e5b9L in
+    let z = logxor z (shift_right_logical z 27) in
+    let z = mul z 0x94d049bb133111ebL in
+    let out = logxor z (shift_right_logical z 31) in
+    state := out;
+    Int64.to_float (shift_right_logical out 11) /. 9007199254740992.0
+  in
+  let next_norm () =
+    let u1 = max 1e-12 (next_u01 ()) in
+    let u2 = next_u01 () in
+    sqrt (-2.0 *. log u1) *. cos (2.0 *. Float.pi *. u2)
+  in
   let buf = Buffer.create 2048 in
   Buffer.add_string buf "a1,a2,a3\n";
-  for t = 0 to 39 do
-    let r1 = 0.0005 +. (0.008 *. cos (float_of_int t *. 0.7)) in
-    let r2 = 0.0004 +. (0.009 *. sin (float_of_int t *. 0.5)) in
-    let r3 = 0.0006 +. (0.007 *. cos ((float_of_int t *. 0.3) +. 1.1)) in
+  for _ = 0 to 39 do
+    let f = 0.01 *. next_norm () in
+    let r1 = 0.0005 +. (0.7 *. f) +. (0.008 *. next_norm ()) in
+    let r2 = 0.0004 +. (0.9 *. f) +. (0.009 *. next_norm ()) in
+    let r3 = 0.0006 +. (1.1 *. f) +. (0.007 *. next_norm ()) in
     Buffer.add_string buf (Printf.sprintf "%.6f,%.6f,%.6f\n" r1 r2 r3)
   done;
   let good_path = write_temp_file "quant_risk_valid_" (Buffer.contents buf) in
   let cmd =
     Printf.sprintf
-      "%s --csv %s --format json --scheme rolling --window 10 --rebalance-every 2 2>/dev/null"
+      "%s --csv %s --format json --scheme rolling --window 10 --rebalance-every 2"
       (Filename.quote exe) (Filename.quote good_path)
   in
   let status, out = run_cmd_capture cmd in
