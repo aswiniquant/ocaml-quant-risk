@@ -1,0 +1,10 @@
+(library
+ (name quant_risk)
+ (public_name ocaml_quant_risk)
+ (modules
+  types
+  linalg_guard
+  risk_metrics
+  covariance
+  allocation
+  backtest))

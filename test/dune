@@ -1,0 +1,4 @@
+(test
+ (name test_quant_risk)
+ (libraries quant_risk unix)
+ (deps ../bin/main.exe))

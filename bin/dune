@@ -1,0 +1,4 @@
+(executable
+ (public_name ocaml-quant-risk)
+ (name main)
+ (libraries quant_risk))
