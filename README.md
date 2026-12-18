@@ -19,8 +19,17 @@ Institutional-grade quantitative portfolio risk and allocation engine in OCaml (
 <summary>CLI &amp; verification snapshot</summary>
 
 ```text
-opam exec -- dune runtest
-opam exec -- dune build @all
+$ opam exec -- dune runtest
+$ opam exec -- dune exec ocaml-quant-risk -- --format json --scheme rolling --confidence 0.95 --window 30 --rebalance-every 1 --cost-bps 5.0 --seed 20261215
+{
+  "scheme": {"type": "rolling", "window": 30},
+  "confidence": 0.9500,
+  "steps": 90,
+  "breach_count": 4,
+  "breach_rate": 0.044444,
+  "cumulative_net_return": -0.029987,
+  "baselines": {"equal_weight": {"max_drawdown": 0.124792, "kupiec_lr_pof": 0.060654}}
+}
 ```
 
 </details>
