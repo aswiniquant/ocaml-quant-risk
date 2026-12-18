@@ -7,6 +7,24 @@ Institutional-grade quantitative portfolio risk and allocation engine in OCaml (
 
 ---
 
+![Walk-Forward Returns, VaR/CVaR, and Exception Clusters](docs/assets/quant_risk_var.png)
+
+| Risk Metric | Window / Level | Backtest Focus |
+| --- | --- | --- |
+| Historical / Parametric VaR | 95% & 99% | Rolling walk-forward coverage |
+| Expected Shortfall (CVaR) | 99% tail | Severity during stress clusters |
+| Exception Diagnostics | Kupiec & Christoffersen | Unconditional & clustering checks |
+
+<details>
+<summary>CLI &amp; verification snapshot</summary>
+
+```text
+opam exec -- dune runtest
+opam exec -- dune build @all
+```
+
+</details>
+
 ## Architecture & Module Layering
 
 1. **`Types`(`lib/types.mli`, `lib/types.ml`)**: Explicit error variants (`Invalid_argument`, `Dimension_mismatch`, `Non_finite_input`, `Not_positive_semidefinite`, `Insufficient_history`, `Convergence_failure`), regime tags (`Calm`, `Vol_shock`, `Correlation_spike`, `Tail_event`), return/loss conventions (`loss = -. r`), and validated `Confidence.t` / `Simplex_weights.t` wrappers.
