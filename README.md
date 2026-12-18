@@ -1,3 +1,6 @@
+[![CI](https://github.com/aswiniquant/ocaml-quant-risk/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aswiniquant/ocaml-quant-risk/actions/workflows/ci.yml)
+
+
 # `ocaml-quant-risk`
 
 Institutional-grade quantitative portfolio risk and allocation engine in OCaml (`lib/` + CLI `bin/main.ml` + test suite `test/test_quant_risk.ml`).
